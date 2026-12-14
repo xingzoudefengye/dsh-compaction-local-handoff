@@ -127,3 +127,21 @@ test("an unavailable or failing chronicle never breaks compaction", { skip }, as
 		assert.ok(!out.summary[0].text.includes("回合级史书"));
 	}
 });
+
+test("drops the inherited summarization headroom so a deliberately small window stays compactable", { skip }, () => {
+	const { resolveBackendConfig } = plugin;
+
+	assert.deepEqual(resolveBackendConfig(), { headroomTokens: 0, maxTokens: 16384 });
+	assert.deepEqual(resolveBackendConfig({ headroomTokens: 20000 }), { headroomTokens: 20000, maxTokens: 20000 });
+	assert.equal(resolveBackendConfig({ headroomTokens: 20000, maxTokens: 30000 }).maxTokens, 30000);
+	assert.equal(resolveBackendConfig({ maxTokens: 8192 }).headroomTokens, 0);
+
+	// 100K 窗口 + 25K 输出曾是 9464：低于 16% 留尾 12000，切换模型直接拒绝。
+	for (const [window, output] of [[100000, 25000], [50000, 25000], [200000, 25000], [512000, 75000]]) {
+		const messageBudget = window - output;
+		const { headroomTokens } = resolveBackendConfig();
+		const threshold = Math.floor(Math.min(window * 0.8, messageBudget - headroomTokens));
+		const retain = Math.floor(messageBudget * 0.16);
+		assert.ok(retain < threshold, `${window}/${output}: retain ${retain} must stay below threshold ${threshold}`);
+	}
+});

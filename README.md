@@ -221,12 +221,12 @@ check:presets: 已是最新（4 个 preset 覆盖，来源 .../dsh-web-app/prese
 | `thresholdRatio` | `0.8` | 触发阈值比例：`floor(min(W × ratio, W − O − headroom))`。调低会更早、更频繁压缩。 |
 | `retainRatio` | `0.16` | 最近这段历史逐字保留的比例；与 `retainTokens` 互斥。 |
 | `retainTokens` | 未设置 | 用绝对 token 数替代 `retainRatio`；设置后比例不再生效，二者不能同时设置。 |
-| `headroomTokens` | `65536` | 在窗口里额外留出的 token 余量。 |
+| `headroomTokens` | `0` | 在窗口里额外留出的 token 余量。上游默认 `65536` 是给「压缩时再发一次模型摘要请求」留的安全垫；本后端不调模型，所以默认 `0`——否则把窗口调到 100K 这类小值时，阈值会塌到低于保留尾部，模型切换直接被拒。 |
 | `compactionRetries` | `1` | 一次压缩失败后的重试次数。 |
 | `maxOverflowRetries` | `1` | 上下文溢出恢复的重试次数。 |
 | `auto` | `true` | `true` 注册按阈值自动压缩与溢出恢复；`false` 不自动触发，仍可手动 `/compact`。 |
 | `modelPolicies` | `[]` | 按 `provider` + `model` 精确覆盖上述键的数组。 |
-| `summarizationProvider` / `summarizationModel` / `maxTokens` | `""` / `""` / 等于 `headroomTokens` | 继承但本后端**不使用**：没有模型调用可路由，摘要长度由本地预算决定。 |
+| `summarizationProvider` / `summarizationModel` / `maxTokens` | `""` / `""` / `headroomTokens`（为 0 时取 `16384`） | 继承但本后端**不使用**：没有模型调用可路由，摘要长度由本地预算决定。 |
 
 配置写进 profile 的用户 patch 层 `cordis.patch.yml`（Windows：`$env:USERPROFILE\.dsh\profiles\web\cordis.patch.yml`；macOS：`~/.dsh/profiles/web/cordis.patch.yml`），按 id 追加一条：
 
@@ -285,6 +285,7 @@ dsh plugin --profile web remove dsh-compaction-local-handoff
 - **交接是“有界交接”，不是“智能摘要”。** 较早的决策理由、失败过的方案、跨文件的推理不会自动保留——与 ComeCode 的取舍一致。完整原文仍在会话日志里，但 **DSH 目前没有暴露给模型的“读历史”工具**（ComeCode 有 `ReadSessionContext`），所以模型只能靠重新读文件或重跑命令来恢复细节。
 - **preset 清单被冻结。** 见[为什么 `cordis.patch.yml` 是生成出来的](#为什么-cordispatchyml-是生成出来的)：harness 升级改动 shipped preset 后需要重新跑 `npm run sync:presets`。
 - **极短历史下会拒绝压缩。** 后端要求检查点必须小于被遮蔽的内容，而 DSH 会给每条检查点加一段固定 preamble（约 350 字符）；被遮蔽区间小于约 100 token 时无法再压，压缩会报 `summary is not smaller than the shadowed content`。这与默认后端的行为一致，且是非致命的（自动路径记一条警告后继续本轮）。
+- **把模型容量调小后会自动按新窗口压缩。** 阈值随目标模型的 `contextWindow` 重算（`min(W×0.8, W−O−headroom)`），本后端 `headroomTokens` 默认 `0`，所以 100K 甚至 50K 的小窗口依然满足「保留尾部 < 阈值」：切换模型时引擎会先把历史压到新阈值以下再继续，不需要手改压缩配置。只有窗口小到被固定前缀本身占满时，才会退化成反复压缩。
 - **窗口贴着固定前缀时会反复压缩。** 阈值是 `min(W×0.8, W−O−headroom)`，而 system prompt + 工具 schema 是不可压缩的固定前缀。如果 `W` 只比前缀大一点（例如把 512K 调到 12K 做测试），每个 step 都会越过阈值、反复触发压缩。这是上游阈值策略的固有行为，不是本插件引入的；真实窗口下不会出现。
 - 单条不可分单元（一次超大工具调用）仍无法被压缩。
 - 图片内容不进入交接：只保留文本块。
