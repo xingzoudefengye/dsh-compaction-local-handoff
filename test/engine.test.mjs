@@ -17,7 +17,7 @@ const skip = plugin === null ? "peer dependency @deepseek-ai/dsh-compaction-basi
 test("subclasses the published engine without redeclaring its policy", { skip }, () => {
 	const { LocalHandoffCompactionEngine, LOCAL_MODEL, LOCAL_PROVIDER } = plugin;
 	assert.ok(LocalHandoffCompactionEngine.prototype instanceof base.BasicCompactionEngine);
-	assert.deepEqual(LocalHandoffCompactionEngine.inject, ["llm", "tokenMeter", "sessions"]);
+	assert.deepEqual(LocalHandoffCompactionEngine.inject, ["llm", "tokenMeter", "sessions", "sessionProjections"]);
 	assert.equal(LocalHandoffCompactionEngine.Config, base.BasicCompactionEngine.Config);
 	assert.equal(LOCAL_PROVIDER, "local");
 	assert.equal(LOCAL_MODEL, "local-handoff");
